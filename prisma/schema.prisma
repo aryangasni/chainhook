@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model ChainEvent {
+  id          String        @id @default(cuid())
+  txHash      String
+  logIndex    Int
+  blockNumber BigInt
+  contract    String
+  eventName   String
+  fromAddress String
+  toAddress   String
+  amountRaw   String        // Stored as string to avoid JS floating-point precision loss
+  amountUsd   Float         // Normalized value (e.g., USDC has 6 decimals)
+  createdAt   DateTime      @default(now())
+
+  deliveries  DeliveryLog[]
+
+  // Core idempotency guarantee: prevents duplicate events even on RPC replays
+  @@unique([txHash, logIndex])
+  @@index([blockNumber])
+  @@index([amountUsd])
+}
+
+model WebhookSubscription {
+  id           String        @id @default(cuid())
+  targetUrl    String
+  secret       String        // Used to compute HMAC-SHA256 X-ChainHook-Signature
+  minAmountUsd Float         @default(0)
+  watchAddress String?       // Optional: filter to a specific from/to wallet (lowercased)
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+
+  deliveries   DeliveryLog[]
+}
+
+model DeliveryLog {
+  id             String              @id @default(cuid())
+  eventId        String
+  subscriptionId String
+  status         String              // "PENDING" | "SUCCESS" | "FAILED"
+  attempts       Int                 @default(0)
+  responseCode   Int?
+  lastError      String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  event          ChainEvent          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  subscription   WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, subscriptionId])
+}
